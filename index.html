@@ -1,0 +1,485 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>UMass Tap</title>
+<meta name="description" content="A daily map game for UMass Amherst. Find three campus spots on the map, every day.">
+<meta property="og:title" content="UMass Tap">
+<meta property="og:description" content="How well do you know UMass Amherst? Three campus spots a day.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23881c1c'/%3E%3Cpath d='M32 54C28 42 18 37 18 26a14 14 0 0 1 28 0c0 11-10 16-14 28Z' fill='%23fff'/%3E%3Ccircle cx='32' cy='26' r='5' fill='%23881c1c'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: playful campus daily, quick and confident, like a stadium scoreboard.
+   IDEA: the official UMass printed campus map, turned into a guessing board.
+   PICTURE: the full campus map itself, true north up, filling the screen.
+   COLOUR and TYPE: UMass maroon chrome, tan map ground, cream buildings, white roads; Barlow Condensed + Barlow.
+   LAYOUT: slim maroon header, prompt strip, map fills the rest, action bar pinned at the bottom. */
+:root{color-scheme:light dark;--bg:light-dark(#f6f1e7,#17120f);--ink:light-dark(#1d1611,#f3ece2);--mute:light-dark(#6b5f52,#b3a797);--card:light-dark(#fffdf8,#231b16);--line:light-dark(#e2d8c6,#3a2e25);--maroon:#881c1c;--maroon2:#a62a2a;--gold:#f2b632}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow:hidden}
+button{font:inherit;cursor:pointer}
+button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.app{display:grid;grid-template-rows:auto auto minmax(0,1fr) auto;height:100dvh;max-width:1100px;margin:0 auto}
+header{background:var(--maroon);color:#fff;display:flex;align-items:center;gap:12px;padding:10px max(3vw,14px)}
+.logo{font:800 26px/1 "Barlow Condensed",sans-serif;letter-spacing:.01em;display:flex;align-items:baseline;gap:8px}
+.logo small{font:600 15px/1 Barlow,sans-serif;opacity:.8}
+.dots{margin-left:auto;display:flex;gap:6px}
+.dot{width:34px;height:34px;border-radius:50%;border:2px solid rgba(255,255,255,.55);display:grid;place-items:center;font:700 14px/1 "Barlow Condensed",sans-serif;color:rgba(255,255,255,.8)}
+.dot.on{border-color:#fff;background:#fff;color:var(--maroon)}
+.dot.done{border-color:var(--gold);background:var(--gold);color:#3a2300}
+.icon-btn{background:rgba(255,255,255,.14);color:#fff;border:0;border-radius:10px;width:40px;height:40px;font:700 18px/1 Barlow,sans-serif}
+</style>
+<div class="app">
+<header>
+  <div class="logo">UMass Tap <small id="dayLabel"></small></div>
+  <div class="dots" id="dots" aria-label="Rounds"></div>
+  <button class="icon-btn" id="helpBtn" aria-label="How to play">?</button>
+</header>
+
+<style>
+.prompt{display:flex;align-items:center;gap:14px;padding:10px max(3vw,14px);background:var(--card);border-bottom:1px solid var(--line)}
+.tier{font:700 13px/1 Barlow,sans-serif;padding:6px 9px;border-radius:999px;white-space:nowrap;background:#f3e2c2;color:#6a4300}
+.tier.t2{background:#f1d3cf;color:#7a1e1e}.tier.t3{background:var(--maroon);color:#fff}
+.target{font:800 clamp(24px,4.6vw,36px)/1.05 "Barlow Condensed",sans-serif;text-wrap:balance}
+.sub{font-size:14px;color:var(--mute);margin-left:auto;text-align:right;white-space:nowrap}
+</style>
+<div class="prompt">
+  <span class="tier" id="tier">Loading</span>
+  <div class="target" id="target">Reading the campus map…</div>
+  <div class="sub" id="sub"></div>
+</div>
+
+<style>
+.mapwrap{position:relative;background:#d6c8ae;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
+#map{position:absolute;inset:0;width:100%;height:100%;cursor:crosshair}
+.mapwrap.dragging #map{cursor:grabbing}
+.zoom{position:absolute;right:12px;top:12px;display:flex;flex-direction:column;gap:6px}
+.zoom button{width:44px;height:44px;border:0;border-radius:10px;background:#fffdf8;color:#2b211a;font:700 22px/1 Barlow,sans-serif;box-shadow:0 2px 6px rgba(60,40,20,.25)}
+.compass{position:absolute;left:12px;top:12px;width:52px;height:52px;pointer-events:none}
+.scale{position:absolute;left:12px;bottom:12px;font:600 13px/1 Barlow,sans-serif;color:#3b2f24;pointer-events:none}
+.scale i{display:block;height:6px;border:2px solid #3b2f24;border-top:0;margin-top:4px}
+.attr{position:absolute;right:8px;bottom:6px;font-size:13px;color:#4a3d30;background:rgba(246,241,231,.75);padding:1px 6px;border-radius:6px}
+.attr a{color:inherit}
+.toast{position:absolute;left:50%;top:14px;transform:translateX(-50%);background:#2b211a;color:#fff;padding:8px 14px;border-radius:999px;font-size:14px;opacity:0;transition:opacity .25s;pointer-events:none;white-space:nowrap}
+.toast.show{opacity:1}
+</style>
+<div class="mapwrap" id="wrap">
+  <svg id="map" role="img" aria-label="Map of UMass Amherst campus, north up"></svg>
+  <svg class="compass" viewBox="0 0 52 52" aria-hidden="true"><circle cx="26" cy="26" r="24" fill="#fffdf8" opacity=".92"/><path d="M26 7 33 30 26 26 19 30Z" fill="#881c1c"/><path d="M26 45 19 30 26 26 33 30Z" fill="#b9aa92"/><text x="26" y="20" text-anchor="middle" font-family="Barlow Condensed" font-weight="800" font-size="10" fill="#fff">N</text></svg>
+  <div class="zoom"><button id="zin" aria-label="Zoom in">+</button><button id="zout" aria-label="Zoom out">−</button><button id="zfit" aria-label="Show whole campus">⤢</button></div>
+  <div class="scale" id="scale"></div>
+  <div class="attr">Map data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a></div>
+  <div class="toast" id="toast"></div>
+</div>
+
+<style>
+.bar{display:flex;align-items:center;gap:12px;padding:10px max(3vw,14px) max(10px,env(safe-area-inset-bottom));background:var(--card);border-top:1px solid var(--line)}
+.result{flex:1;font-size:15px;color:var(--mute)}
+.result b{display:block;font:800 26px/1.05 "Barlow Condensed",sans-serif;color:var(--ink)}
+.go{min-height:48px;padding:0 24px;border:0;border-radius:12px;background:var(--maroon);color:#fff;font:700 18px/1 "Barlow Condensed",sans-serif;letter-spacing:.02em}
+.go:disabled{background:#bfb2a0;color:#f7f2ea;cursor:default}
+.go:not(:disabled):hover{background:var(--maroon2)}
+</style>
+<div class="bar">
+  <div class="result" id="result">Tap the map where you think it is.</div>
+  <button class="go" id="go" disabled>Lock it in</button>
+</div>
+</div>
+
+<style>
+.modal{position:fixed;inset:0;background:rgba(20,12,8,.55);display:none;place-items:center;padding:16px;z-index:5}
+.modal.open{display:grid}
+.sheet{background:var(--card);color:var(--ink);border-radius:18px;max-width:440px;width:100%;padding:24px;max-height:90dvh;overflow:auto;box-shadow:0 20px 50px rgba(0,0,0,.35)}
+.sheet h2{font:800 34px/1.05 "Barlow Condensed",sans-serif;margin:0 0 6px;color:var(--maroon)}
+:root[data-theme=dark] .sheet h2{color:#e6a1a1}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]) .sheet h2{color:#e6a1a1}}
+.sheet p{margin:8px 0}
+.big{font:800 64px/1 "Barlow Condensed",sans-serif;margin:6px 0 2px}
+.big span{font-size:26px;color:var(--mute)}
+.rows{display:grid;gap:8px;margin:14px 0}
+.row{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;align-items:center;padding:10px 12px;border-radius:12px;background:var(--bg)}
+.row .sq{width:22px;height:22px;border-radius:6px}
+.row .nm{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row .nm small{display:block;font-weight:400;color:var(--mute);font-size:13px}
+.row .pt{font:700 20px/1 "Barlow Condensed",sans-serif}
+.stats{display:flex;gap:18px;color:var(--mute);font-size:14px;margin:6px 0 14px}
+.stats b{display:block;font:800 26px/1 "Barlow Condensed",sans-serif;color:var(--ink)}
+.btns{display:flex;flex-wrap:wrap;gap:10px}
+.ghost{min-height:48px;padding:0 18px;border-radius:12px;border:2px solid var(--line);background:transparent;color:var(--ink);font:700 18px/1 "Barlow Condensed",sans-serif}
+.legend{display:grid;grid-template-columns:auto 1fr;gap:6px 10px;font-size:15px;margin:12px 0}
+.legend i{width:16px;height:16px;border-radius:4px;display:inline-block;margin-top:3px}
+.next{font-size:14px;color:var(--mute)}
+.pct{margin:2px 0 4px}
+.pct-top{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;font-size:15px;color:var(--mute)}
+.pct-top b{font:800 22px/1 "Barlow Condensed",sans-serif;color:var(--maroon)}
+:root[data-theme=dark] .pct-top b{color:#e6a1a1}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]) .pct-top b{color:#e6a1a1}}
+.pct-bar{height:8px;border-radius:99px;background:var(--line);margin-top:8px;overflow:hidden}
+.pct-bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#c25b3a,var(--maroon));border-radius:99px;transition:width .8s ease-out}
+</style>
+<div class="modal" id="endModal" role="dialog" aria-modal="true" aria-labelledby="endTitle">
+  <div class="sheet">
+    <h2 id="endTitle">Today's campus run</h2>
+    <div class="big" id="endScore">0<span> / 400</span></div>
+    <div class="pct" id="pct" hidden><div class="pct-top"><b id="pctBig"></b><span id="pctText"></span></div><div class="pct-bar"><i id="pctFill"></i></div></div>
+    <div class="rows" id="endRows"></div>
+    <div class="stats" id="stats"></div>
+    <div class="btns">
+      <button class="go" id="share">Copy result</button>
+      <button class="ghost" id="viewMap">View map</button>
+      <button class="ghost" id="practice">Practice round</button>
+      <button class="ghost" id="backDaily" hidden>Back to today's score</button>
+    </div>
+    <p class="next" id="nextIn"></p>
+  </div>
+</div>
+
+<div class="modal" id="helpModal" role="dialog" aria-modal="true" aria-labelledby="helpTitle">
+  <div class="sheet">
+    <h2 id="helpTitle">How to play</h2>
+    <p>Each day you get three UMass Amherst spots. Tap where you think the building is, then lock it in. North is straight up, like on the official campus map.</p>
+    <div class="legend">
+      <i style="background:#f3e2c2"></i><span><b>Round 1, Classic.</b> Places every Minuteman knows.</span>
+      <i style="background:#f1d3cf"></i><span><b>Round 2, Deep cut.</b> You've probably had a class there.</span>
+      <i style="background:#881c1c"></i><span><b>Round 3, Niche.</b> Worth double points.</span>
+    </div>
+    <p>Tap inside the building's outline for a perfect 100. Close still pays: about 90 points at 50 m from the building's edge, 70 at 150 m, 50 at 250 m, and it tapers from there.</p>
+    <p>Drag to pan, scroll or pinch to zoom. Everyone gets the same spots each day, and a new set unlocks at midnight.</p>
+    <div class="btns"><button class="go" id="helpClose">Let's go</button></div>
+  </div>
+</div>
+
+<script src="config.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const NS = 'http://www.w3.org/2000/svg';
+const svg = $('map'), wrap = $('wrap');
+
+// ---------- spots ----------
+const POOLS = [
+ [ // classic
+  ['W.E.B. Du Bois Library'],['Mullins Center'],['Lincoln Campus Center',['Murray D. Lincoln Campus Center']],['Student Union'],['Old Chapel'],
+  ['Integrative Learning Center'],['Isenberg School of Management'],['Recreation Center'],['Worcester Dining Commons',['Worcester Commons']],
+  ['Franklin Dining Commons'],['Berkshire Dining Commons'],['Hampshire Dining Commons'],['Fine Arts Center (Bromery)',['Randolph W. Bromery Center for the Arts']],
+  ['Whitmore Administration Building'],['Boyden Gym'],['South College'],['Lederle Graduate Research Tower'],['Herter Hall'],['Curry Hicks Cage'],
+  ['Memorial Hall'],['McGuirk Alumni Stadium',['West Stadium Stands','East Stadium Stands','Warren P. McGuirk Alumni Stadium','McGuirk Alumni Stadium']]
+ ],
+ [ // deep cut
+  ['Morrill Science Center',['Morrill I','Morrill II','Morrill III','Morrill IV North','Morrill IV South']],['Hasbrouck Laboratory'],['Goessmann Laboratory'],
+  ['Integrated Sciences Building'],['Physical Sciences Building'],['Computer Science Building'],['Marcus Hall'],['Bartlett Hall'],['Machmer Hall'],
+  ['Thompson Hall'],['Tobin Hall'],['Stockbridge Hall'],['Skinner Hall'],['Life Science Laboratories'],['Mahar Auditorium'],
+  ['Olver Design Building',['John W. Olver Design Building']],['Furcolo Hall'],['Totman Gym'],['University Health Services'],['Kennedy Champions Center'],
+  ['Durfee Conservatory'],['Draper Hall'],['Studio Arts Building'],['New Africa House'],['Munson Hall'],['Crotty Hall'],['Paige Laboratory'],
+  ['Goodell Hall'],['Knowles Engineering Building',['Knowles Engineering Bulding']],['Gunness Engineering',['Gunness']],['Slate',['Fieldstone Slate']],
+  ['Artisan',['Fieldstone Artisan']],['Middlesex House'],['Thatcher Hall'],['Field Hall'],['Patterson Hall'],['Washington Hall']
+ ],
+ [ // niche
+  ['Shade Tree Lab'],['Morrill Greenhouses'],['Blaisdell House'],['Grinnell Arena'],['Photo Lab',['Photography Laboratory']],['Cold Storage Building'],
+  ['Flint Lab'],['Hillside (Chancellor’s House)',["Hillside - Chancellor's House"]],['Robsham Visitors Center',["Robsham Visitor's Center"]],['Hillel House'],
+  ['Parks Marching Band Building',['George N. Parks Minuteman Marching Band Building']],['Toddler House'],['Bowditch Lodge'],['Farley Lodge'],['Montague House'],
+  ['Central Heating Plant'],['Agricultural Engineering',['Agricultural Engineering Center','Agricultural Engineering North','Agricultural Engineering South']],
+  ['Transit Facility'],['PVTA Bus Garage'],['Herter Annex'],['Duda Hall',['Duda']],['Astronomy Building',['Astronomy']],['Holdsworth Hall'],['Dwight Hall'],
+  ['Arnold House'],['UMass Bubble'],['Communication Disorders'],['Brown Hall'],['Cashin Hall'],['McNamara Hall'],['Mullins Practice Rink',['Mullins Center Community Ice Rink']],
+  ['Chenoweth Laboratory'],['Bowditch Hall'],['West Experiment Station'],['East Experiment Station'],['Crabtree Hall'],['Butterfield Hall'],
+  ['UMass Police Station',['University of Massachusetts Police Department']],['Football Performance Center'],['Engineering Lab II',['Engineering Laboratory II']],['Physical Plant']
+ ]
+];
+const TIERS = [['Classic','t1',1],['Deep cut','t2',1],['Niche · 2×','t3',2]];
+const EPOCH = new Date(2026,11,4);
+
+// ---------- date + seed ----------
+const now = new Date();
+const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+const dayKey = `${today.getFullYear()}-${String(today.getMonth()+1).padStart(2,'0')}-${String(today.getDate()).padStart(2,'0')}`;
+const dayNum = Math.round((today - EPOCH)/864e5) + 1;
+$('dayLabel').textContent = '#' + dayNum;
+function rng(seedStr){ let h=2166136261; for(const c of seedStr){h^=c.charCodeAt(0);h=Math.imul(h,16777619);} let a=h>>>0;
+  return ()=>{a=(a+0x6D2B79F5)>>>0;let t=a;t=Math.imul(t^t>>>15,t|1);t^=t+Math.imul(t^t>>>7,t|61);return((t^t>>>14)>>>0)/4294967296;}; }
+const pickSet = seed => { const r = rng(seed); return POOLS.map(p => { const s = p[Math.floor(r()*p.length)]; return {label:s[0], names:s[1]||[s[0]]}; }); };
+
+// ---------- storage ----------
+const store = {
+  get(k){ try{ return JSON.parse(localStorage.getItem(k)); }catch(e){ return null; } },
+  set(k,v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch(e){} }
+};
+
+// ---------- data ----------
+const feats = []; const byName = new Map();
+let bounds = {x:-980,y:-1180,w:1900,h:2330};
+function decode(txt){
+  for (const line of txt.split('\n')) {
+    if (!line) continue;
+    const a = line.indexOf('|'), b = line.indexOf('|', a+1);
+    const k = line.slice(0,a), n = line.slice(a+1,b), v = line.slice(b+1).split(',').map(Number);
+    const pts = [[v[0], -v[1]]];
+    for (let i=2;i<v.length;i+=2){ const p = pts[pts.length-1]; pts.push([p[0]+v[i], p[1]-v[i+1]]); }
+    const f = {k, n, pts}; feats.push(f);
+    if (n && (k==='B'||k==='P')) { if(!byName.has(n)) byName.set(n,[]); byName.get(n).push(f); }
+  }
+}
+const d = pts => 'M' + pts.map(p=>p[0]+' '+p[1]).join('L');
+function el(tag, attrs, parent){ const e=document.createElementNS(NS,tag); for(const k in attrs) e.setAttribute(k,attrs[k]); if(parent) parent.appendChild(e); return e; }
+
+let gTarget, gGuess;
+function drawMap(){
+  el('rect',{x:-4000,y:-4000,width:8000,height:8000,fill:'#d6c8ae'},svg);
+  const layers = [
+    ['G',{fill:'#cbc596'}],['P',{fill:'#c3bd88',stroke:'#b2ab78','stroke-width':1}],['W',{fill:'#9fcbe0'}],
+    ['F',{fill:'none',stroke:'#eee6d6','stroke-width':1.8,'stroke-linecap':'round','stroke-linejoin':'round'}],
+    ['R3',{fill:'none',stroke:'#fbf7f0','stroke-width':4.5,'stroke-linecap':'round','stroke-linejoin':'round'}],
+    ['R2c',{fill:'none',stroke:'#b9aa92','stroke-width':9.5,'stroke-linecap':'round','stroke-linejoin':'round'}],
+    ['R2',{fill:'none',stroke:'#ffffff','stroke-width':7,'stroke-linecap':'round','stroke-linejoin':'round'}],
+    ['R1c',{fill:'none',stroke:'#a8987f','stroke-width':12.5,'stroke-linecap':'round','stroke-linejoin':'round'}],
+    ['R1',{fill:'none',stroke:'#ffffff','stroke-width':10,'stroke-linecap':'round','stroke-linejoin':'round'}],
+    ['B',{fill:'#f5f0e5',stroke:'#7d725f','stroke-width':0.9,'vector-effect':'non-scaling-stroke','stroke-linejoin':'round'}]
+  ];
+  const paths = {}; for (const [k] of layers) paths[k] = [];
+  for (const f of feats) {
+    const closed = f.k==='B'||f.k==='W'||f.k==='P'||f.k==='G';
+    const s = d(f.pts) + (closed?'Z':'');
+    paths[f.k].push(s);
+    if (f.k==='R1'||f.k==='R2') paths[f.k+'c'].push(s);
+  }
+  for (const [k,attrs] of layers) el('path', Object.assign({d: paths[k].join('')}, attrs), svg);
+  gTarget = el('g',{},svg); gGuess = el('g',{},svg);
+}
+
+// ---------- view (pan / zoom) ----------
+let vb = {...bounds};
+function fitAspect(v){ const W=svg.clientWidth||1, H=svg.clientHeight||1; const cx=v.x+v.w/2, cy=v.y+v.h/2;
+  let w=v.w, h=v.h; if (w/h > W/H) h = w*H/W; else w = h*W/H; return {x:cx-w/2,y:cy-h/2,w,h}; }
+function setView(v){ vb = fitAspect(v); clampView(); svg.setAttribute('viewBox', `${vb.x} ${vb.y} ${vb.w} ${vb.h}`); updateScale(); }
+function clampView(){ const maxW = 3200, minW = 120; const W=svg.clientWidth||1,H=svg.clientHeight||1;
+  if (vb.w > maxW){ const s=maxW/vb.w; zoomAt(vb.x+vb.w/2, vb.y+vb.h/2, s, true); }
+  if (vb.w < minW && vb.h < minW){ const s=minW/Math.max(vb.w,vb.h); zoomAt(vb.x+vb.w/2, vb.y+vb.h/2, s, true); }
+  const cx=vb.x+vb.w/2, cy=vb.y+vb.h/2, B={x0:-1300,x1:1250,y0:-1500,y1:1450};
+  vb.x += Math.min(0, B.x1-cx) + Math.max(0, B.x0-cx); vb.y += Math.min(0, B.y1-cy) + Math.max(0, B.y0-cy); }
+function zoomAt(mx,my,s,raw){ vb = {x: mx-(mx-vb.x)*s, y: my-(my-vb.y)*s, w: vb.w*s, h: vb.h*s}; if(!raw){ clampView(); svg.setAttribute('viewBox', `${vb.x} ${vb.y} ${vb.w} ${vb.h}`); updateScale(); } }
+function toMap(cx,cy){ const r=svg.getBoundingClientRect(); return [vb.x + (cx-r.left)/r.width*vb.w, vb.y + (cy-r.top)/r.height*vb.h]; }
+function animateTo(target, ms=650){
+  const from = {...vb}, to = fitAspect(target), t0 = performance.now();
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (reduce){ setView(to); return; }
+  const step = t => { const k = Math.min(1,(t-t0)/ms), e = 1-Math.pow(1-k,3);
+    vb = {x:from.x+(to.x-from.x)*e, y:from.y+(to.y-from.y)*e, w:from.w+(to.w-from.w)*e, h:from.h+(to.h-from.h)*e};
+    svg.setAttribute('viewBox', `${vb.x} ${vb.y} ${vb.w} ${vb.h}`); updateScale(); if (k<1) requestAnimationFrame(step); };
+  requestAnimationFrame(step);
+}
+function updateScale(){
+  const W = svg.clientWidth||1, mPerPx = vb.w / W, ftPerPx = mPerPx*3.28084;
+  const nice = [50,100,200,250,500,1000,2000]; let ft = nice[0];
+  for (const n of nice) if (n/ftPerPx <= 120) ft = n;
+  $('scale').innerHTML = `${ft.toLocaleString()} ft<i style="width:${Math.round(ft/ftPerPx)}px"></i>`;
+}
+
+const pointers = new Map(); let downAt = null, moved = false, pinch = null;
+wrap.addEventListener('pointerdown', e => {
+  if (e.target.closest('.zoom')) return;
+  wrap.setPointerCapture(e.pointerId);
+  pointers.set(e.pointerId, [e.clientX, e.clientY]);
+  if (pointers.size === 1){ downAt = [e.clientX, e.clientY]; moved = false; }
+  if (pointers.size === 2){ const [a,b] = [...pointers.values()]; pinch = {dist: Math.hypot(a[0]-b[0],a[1]-b[1])}; moved = true; }
+});
+wrap.addEventListener('pointermove', e => {
+  if (!pointers.has(e.pointerId)) return;
+  const prev = pointers.get(e.pointerId); pointers.set(e.pointerId, [e.clientX, e.clientY]);
+  if (pointers.size === 2 && pinch){
+    const [a,b] = [...pointers.values()]; const dist = Math.hypot(a[0]-b[0],a[1]-b[1]);
+    const [mx,my] = toMap((a[0]+b[0])/2, (a[1]+b[1])/2); zoomAt(mx,my, Math.pow(pinch.dist/dist, 1.9)); pinch.dist = dist; return;
+  }
+  if (!moved && Math.hypot(e.clientX-downAt[0], e.clientY-downAt[1]) > 6){ moved = true; wrap.classList.add('dragging'); }
+  if (moved){ const r = svg.getBoundingClientRect();
+    vb.x -= (e.clientX-prev[0])/r.width*vb.w; vb.y -= (e.clientY-prev[1])/r.height*vb.h; clampView();
+    svg.setAttribute('viewBox', `${vb.x} ${vb.y} ${vb.w} ${vb.h}`); }
+});
+const endPtr = e => {
+  if (!pointers.has(e.pointerId)) return;
+  pointers.delete(e.pointerId);
+  if (pointers.size < 2) pinch = null;
+  if (pointers.size === 0){ wrap.classList.remove('dragging'); if (!moved && e.type==='pointerup') onTap(...toMap(e.clientX, e.clientY)); }
+};
+wrap.addEventListener('pointerup', endPtr); wrap.addEventListener('pointercancel', endPtr);
+wrap.addEventListener('wheel', e => { e.preventDefault(); const [mx,my]=toMap(e.clientX,e.clientY); zoomAt(mx,my, Math.exp(e.deltaY*0.0035)); }, {passive:false});
+$('zin').onclick = () => zoomAt(vb.x+vb.w/2, vb.y+vb.h/2, 0.45);
+$('zout').onclick = () => zoomAt(vb.x+vb.w/2, vb.y+vb.h/2, 2.2);
+$('zfit').onclick = () => animateTo(bounds);
+new ResizeObserver(() => setView(vb)).observe(svg);
+
+// ---------- geometry ----------
+function inside(pt, poly){ let c=false; for(let i=0,j=poly.length-1;i<poly.length;j=i++){ const [xi,yi]=poly[i],[xj,yj]=poly[j];
+  if(((yi>pt[1])!==(yj>pt[1])) && pt[0] < (xj-xi)*(pt[1]-yi)/(yj-yi)+xi) c=!c; } return c; }
+function nearestOn(pt, poly){ let best=[Infinity,null];
+  for(let i=0;i<poly.length;i++){ const a=poly[i], b=poly[(i+1)%poly.length]; const dx=b[0]-a[0], dy=b[1]-a[1];
+    const t = Math.max(0, Math.min(1, ((pt[0]-a[0])*dx+(pt[1]-a[1])*dy)/((dx*dx+dy*dy)||1))); const q=[a[0]+t*dx, a[1]+t*dy];
+    const dd = Math.hypot(pt[0]-q[0], pt[1]-q[1]); if (dd<best[0]) best=[dd,q]; } return best; }
+function measure(pt, polys){ let best=[Infinity,null];
+  for (const f of polys){ if (inside(pt, f.pts)) return [0, pt]; const r = nearestOn(pt, f.pts); if (r[0]<best[0]) best=r; } return best; }
+const scoreFor = m => m <= 8 ? 100 : Math.max(0, Math.round(100*Math.exp(-Math.pow(m/330, 1.3))));
+const color = s => s>=85?'#2f8f4e': s>=50?'#e0b11f': s>=20?'#e07b26':'#c23a2b';
+const emoji = s => s>=85?'🟩': s>=50?'🟨': s>=20?'🟧':'🟥';
+const fmtDist = m => { const ft = m*3.28084; return ft < 1000 ? Math.round(ft/5)*5 + ' ft' : (ft/5280).toFixed(2) + ' mi'; };
+
+// ---------- game ----------
+let mode = 'daily', set = [], round = 0, guess = null, results = [], phase = 'guess';
+function dotsRender(){ $('dots').innerHTML = [0,1,2].map(i => `<div class="dot ${i<results.length?'done':i===round&&phase!=='end'?'on':''}">${i<results.length? results[i].pts : i+1}</div>`).join(''); }
+function startRound(){
+  phase = 'guess'; guess = null; gTarget.innerHTML=''; gGuess.innerHTML='';
+  const s = set[round], t = TIERS[round];
+  const tier = $('tier'); tier.textContent = t[0]; tier.className = 'tier '+t[1];
+  $('target').textContent = s.label;
+  $('sub').textContent = mode==='practice' ? 'Practice' : `Round ${round+1} of 3`;
+  $('result').textContent = 'Tap the map where you think it is.';
+  const go = $('go'); go.textContent = 'Lock it in'; go.disabled = true;
+  dotsRender(); animateTo(bounds, 500);
+}
+function onTap(x,y){
+  if (phase !== 'guess') return;
+  guess = [x,y]; gGuess.innerHTML = '';
+  drawPin(gGuess, guess);
+  $('go').disabled = false; $('result').textContent = 'Happy with that? Lock it in, or tap again to move it.';
+}
+function drawPin(g, p){
+  const k = vb.w/ (svg.clientWidth||1);
+  const grp = el('g',{transform:`translate(${p[0]} ${p[1]}) scale(${k})`},g);
+  el('path',{d:'M0 0C-3-9-11-13-11-22a11 11 0 0 1 22 0C11-13 3-9 0 0Z',fill:'#881c1c',stroke:'#fff','stroke-width':2},grp);
+  el('circle',{cx:0,cy:-22,r:4,fill:'#fff'},grp);
+}
+function reveal(){
+  const s = set[round], polys = s.names.flatMap(n => byName.get(n)||[]);
+  const [m, q] = measure(guess, polys); const base = scoreFor(m), mult = TIERS[round][2], pts = base*mult;
+  results.push({label:s.label, m, base, pts, mult});
+  for (const f of polys) el('path',{d:d(f.pts)+'Z',fill:'#881c1c','fill-opacity':.85,stroke:'#5d0f0f','stroke-width':2,'vector-effect':'non-scaling-stroke'},gTarget);
+  if (m > 0) el('line',{x1:guess[0],y1:guess[1],x2:q[0],y2:q[1],stroke:'#2b211a','stroke-width':2,'stroke-dasharray':'6 5','vector-effect':'non-scaling-stroke'},gTarget);
+  // frame guess + target
+  const all = polys.flatMap(f=>f.pts).concat([guess]);
+  const xs = all.map(p=>p[0]), ys = all.map(p=>p[1]); const pad = 90;
+  const x0=Math.min(...xs)-pad, x1=Math.max(...xs)+pad, y0=Math.min(...ys)-pad*1.4, y1=Math.max(...ys)+pad;
+  const fr = {x:x0,y:y0,w:Math.max(x1-x0,320),h:Math.max(y1-y0,320)};
+  animateTo(fr);
+  setTimeout(()=>{ gGuess.innerHTML=''; drawPinAfter(); }, 700);
+  phase = 'reveal';
+  const msg = m===0 ? 'Bullseye, right inside it.' : `${fmtDist(m)} from the building.`;
+  $('result').innerHTML = `<b>+${pts}${mult>1?' (2×)':''}</b>${msg}`;
+  const go = $('go'); go.textContent = round<2 ? 'Next spot' : 'See results'; go.disabled = false;
+  dotsRender();
+  if (mode==='daily') store.set('umt-'+dayKey, {results, done: results.length===3});
+}
+function drawPinAfter(){ if (guess) drawPin(gGuess, guess); }
+$('go').onclick = () => {
+  if (phase==='guess' && guess) reveal();
+  else if (phase==='reveal'){ if (round<2){ round++; startRound(); } else finish(); }
+  else if (phase==='end') $('endModal').classList.add('open');
+};
+function finish(){
+  phase = 'end'; dotsRender();
+  const total = results.reduce((a,r)=>a+r.pts,0);
+  $('endTitle').textContent = mode==='daily' ? `UMass Tap #${dayNum}` : 'Practice run';
+  $('endScore').innerHTML = `${total}<span> / 400</span>`;
+  $('endRows').innerHTML = results.map((r,i)=>`<div class="row"><span class="sq" style="background:${color(r.base)}"></span><span class="nm">${esc(r.label)}<small>${TIERS[i][0]} · ${r.m===0?'inside':fmtDist(r.m)+' off'}</small></span><span class="pt">${r.pts}</span></div>`).join('');
+  if (mode==='daily'){
+    const st = store.get('umt-stats') || {played:0, best:0, streak:0, last:null, total:0};
+    if (st.last !== dayKey){
+      const y = new Date(today); y.setDate(y.getDate()-1);
+      const yKey = `${y.getFullYear()}-${String(y.getMonth()+1).padStart(2,'0')}-${String(y.getDate()).padStart(2,'0')}`;
+      st.streak = st.last===yKey ? st.streak+1 : 1; st.played++; st.total += total; st.best = Math.max(st.best,total); st.last = dayKey;
+      store.set('umt-stats', st);
+    }
+    $('stats').innerHTML = `<div><b>${st.played}</b>played</div><div><b>${st.streak}</b>day streak</div><div><b>${st.best}</b>best</div><div><b>${Math.round(st.total/st.played)}</b>average</div>`;
+    const mid = new Date(today); mid.setDate(mid.getDate()+1); const hrs = Math.ceil((mid-new Date())/36e5);
+    $('nextIn').textContent = `New spots in about ${hrs} hour${hrs===1?'':'s'}.`;
+  } else { $('stats').innerHTML=''; $('nextIn').textContent = 'Practice runs don’t count toward your stats.'; }
+  rankDaily(mode==='daily' ? total : null);
+  $('backDaily').hidden = !(mode==='practice' && (store.get('umt-'+dayKey)||{}).done);
+  $('practice').textContent = mode==='practice' ? 'Another practice' : 'Practice round';
+  $('endModal').classList.add('open');
+}
+function showDailyDone(){
+  const saved = store.get('umt-'+dayKey); if (!saved || !saved.done) return;
+  mode = 'daily'; results = saved.results; round = 2; phase = 'end'; guess = null;
+  gTarget.innerHTML=''; gGuess.innerHTML='';
+  $('tier').textContent='Done'; $('tier').className='tier t1'; $('target').textContent='Come back tomorrow'; $('sub').textContent='';
+  $('result').textContent='You\u2019ve played today. Try a practice round from the results.'; $('go').textContent='Results'; $('go').disabled=false;
+  animateTo(bounds, 500); finish();
+}
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function toast(t){ const e=$('toast'); e.textContent=t; e.classList.add('show'); setTimeout(()=>e.classList.remove('show'),1800); }
+
+$('share').onclick = async () => {
+  const total = results.reduce((a,r)=>a+r.pts,0);
+  const txt = `UMass Tap ${mode==='daily'?'#'+dayNum:'(practice)'} · ${total}/400\n${results.map(r=>emoji(r.base)).join('')}\n${results.map(r=>r.pts).join(' · ')}`;
+  try { await navigator.clipboard.writeText(txt); $('share').textContent = 'Copied!'; setTimeout(()=>$('share').textContent='Copy result',1600); }
+  catch(e){ toast('Couldn’t copy here: ' + txt.split('\n')[0]); }
+};
+$('backDaily').onclick = () => showDailyDone();
+$('viewMap').onclick = () => $('endModal').classList.remove('open');
+$('practice').onclick = () => { $('endModal').classList.remove('open'); mode='practice'; set = pickSet('p'+Math.random()); round=0; results=[]; startRound(); };
+$('helpBtn').onclick = () => $('helpModal').classList.add('open');
+$('helpClose').onclick = () => { $('helpModal').classList.remove('open'); store.set('umt-seen', 1); };
+for (const m of document.querySelectorAll('.modal')) m.addEventListener('click', e => { if (e.target===m) m.classList.remove('open'); });
+document.addEventListener('keydown', e => { if (e.key==='Escape') for (const m of document.querySelectorAll('.modal')) m.classList.remove('open'); });
+
+// ---------- daily percentile (Supabase) ----------
+const CFG = window.UMT_CONFIG || {};
+const SB_URL = (CFG.supabaseUrl||'').replace(/\/+$/,''), SB_KEY = CFG.supabaseKey||'';
+const sbOn = /^https:\/\/.+/.test(SB_URL) && SB_KEY.length > 20;
+let lastRank = null, myScore = null, rankTimer = null, submitted = false;
+function playerId(){ let id = store.get('umt-player'); if (!id){ id = (crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx'.replace(/x/g,()=>(Math.random()*16|0).toString(16))); store.set('umt-player', id); } return id; }
+function sbHeaders(){ const h = {'apikey': SB_KEY, 'Content-Type': 'application/json'}; if (SB_KEY.startsWith('eyJ')) h['Authorization'] = 'Bearer ' + SB_KEY; return h; }
+function showPct(state, r){
+  const box = $('pct');
+  if (state === 'off'){ box.hidden = true; return; }
+  box.hidden = false;
+  if (state === 'loading'){ $('pctBig').textContent=''; $('pctText').textContent = 'Ranking you against today\u2019s players\u2026'; $('pctFill').style.width='0'; return; }
+  if (state === 'down'){ $('pctBig').textContent=''; $('pctText').textContent = 'Today\u2019s rankings can\u2019t be reached right now.'; $('pctFill').style.width='0'; return; }
+  const self = submitted ? 1 : 0, others = Math.max(0, r.players - self);
+  if (!others){ $('pctBig').textContent = 'First in!'; $('pctText').textContent = 'You\u2019re the first player today. Check back later to see where you land.'; $('pctFill').style.width='100%'; return; }
+  const beat = r.below + 0.5*Math.max(0, r.ties - self);
+  const pct = Math.round(100*beat/others), top = Math.max(1, 100-pct), n = others + 1;
+  $('pctBig').textContent = `Top ${top}%`;
+  $('pctText').textContent = `Better than ${pct}% of ${n.toLocaleString()} players today`;
+  requestAnimationFrame(()=>{ $('pctFill').style.width = Math.max(3,pct)+'%'; });
+}
+async function rankDaily(total){
+  if (total === null || !sbOn){ showPct('off'); return; }
+  myScore = total;
+  if (lastRank) showPct('ok', lastRank); else showPct('loading');
+  clearTimeout(rankTimer); rankTimer = setTimeout(()=>{ if (!lastRank) showPct('down'); }, 10000);
+  const saved = store.get('umt-'+dayKey) || {};
+  try {
+    if (!saved.sent){
+      const res = await fetch(SB_URL + '/rest/v1/daily_scores', { method:'POST', headers: Object.assign(sbHeaders(), {'Prefer':'return=minimal'}),
+        body: JSON.stringify({day: dayKey, player: playerId(), total, rounds: results.map(r=>r.base)}) });
+      if (res.ok || res.status === 409){ saved.sent = true; store.set('umt-'+dayKey, Object.assign(store.get('umt-'+dayKey)||{}, {sent:true})); }
+    }
+    submitted = !!saved.sent;
+    const rr = await fetch(SB_URL + '/rest/v1/rpc/day_rank', { method:'POST', headers: sbHeaders(), body: JSON.stringify({p_day: dayKey, p_total: total}) });
+    if (!rr.ok) throw new Error(rr.status);
+    const r = await rr.json(); clearTimeout(rankTimer);
+    lastRank = {players: +r.players||0, below: +r.below||0, ties: +r.ties||0};
+    if (mode==='daily' && phase==='end') showPct('ok', lastRank);
+  } catch(e){ clearTimeout(rankTimer); if (!lastRank) showPct('down'); }
+}
+
+// ---------- boot ----------
+fetch('campus.txt').then(r => { if(!r.ok) throw new Error(r.status); return r.text(); }).then(txt => {
+  decode(txt); drawMap(); setView(bounds);
+  set = pickSet('umass-' + dayKey);
+  const saved = store.get('umt-'+dayKey);
+  if (saved && saved.done) showDailyDone();
+  else { if (saved && saved.results && saved.results.length){ results = saved.results; round = results.length; } startRound(); }
+  if (!store.get('umt-seen')) $('helpModal').classList.add('open');
+}).catch(err => { $('target').textContent = 'The campus map didn’t load.'; $('tier').textContent='Error'; $('result').textContent = 'Reload the page to try again.'; });
+}
+</script>
+</body>
+</html>
